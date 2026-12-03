@@ -21,6 +21,7 @@ public sealed record UpdateStatus(string AgentVersion, string? AppVersion, strin
 /// </summary>
 public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicationLifetime life, ILogger<UpdateService> log) : BackgroundService
 {
+    internal static bool PauseAutomaticUpdates { get; set; }
     private static readonly string InstallDir = AppPaths.InstallDir;
     private static readonly string ExeName = OperatingSystem.IsWindows() ? "PhoneBoxAgent.exe" : "PhoneBoxAgent";
     private static readonly string Downloads = Path.Combine(AppPaths.LocalDir, "updates");
@@ -113,7 +114,8 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 // a failed check (GitHub answering 504 now and then) is retried soon instead of in 6 hours
                 nextCheck = DateTime.UtcNow + (_error?.StartsWith("Update check failed") == true ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(6));
             }
-            if (cfg.Get().Updates.Auto) await ApplyAsync(ct, automatic: true);
+            if (cfg.Get().Updates.Auto && !PauseAutomaticUpdates)
+                await ApplyAsync(ct, automatic: true);
             await Task.Delay(TimeSpan.FromMinutes(1), ct);
         }
     }
@@ -190,7 +192,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             {
                 failed = true;
                 _error = "The phone app was not updated. "
-                    + (adb.UsbProblem ?? "Connect the phone over USB with USB debugging on, then try again.");
+                    + (adb.UsbProblem ?? "Connect the phone over USB or Wi-Fi ADB, then try again.");
                 log.LogWarning("{Msg}", _error);
             }
             if (s.AgentUpdate && CanUpdateAgent && !(automatic && RunningInBundle && _bundleFailedVersion is { } failed1 && failed1 == _latest?.Version))

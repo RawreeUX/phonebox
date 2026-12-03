@@ -19,6 +19,8 @@ android {
         targetSdk = 35
         versionCode = 64
         versionName = "0.10.10"
+        manifestPlaceholders["phoneBoxLabel"] = "PhoneBox"
+        manifestPlaceholders["phoneBoxPairScheme"] = "phonebox"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -35,6 +37,13 @@ android {
     }
 
     buildTypes {
+        create("sideBySide") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+            manifestPlaceholders["phoneBoxLabel"] = "PhoneBox Test"
+            manifestPlaceholders["phoneBoxPairScheme"] = "phonebox-test"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")

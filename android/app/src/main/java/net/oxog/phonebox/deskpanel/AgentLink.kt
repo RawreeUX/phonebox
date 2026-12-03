@@ -312,10 +312,12 @@ class AgentLink(private val context: Context) {
         }
     } catch (_: Exception) { false }
     private val appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+    private val testPackage = BuildConfig.APPLICATION_ID.endsWith(".test")
     // Identifies this phone to the agent (several phones can show different pages): a short hash of the app-scoped
     // Android id, and the model name.
     private val deviceId = MessageDigest.getInstance("SHA-256")
-        .digest((Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown").toByteArray())
+        .digest(((Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown") +
+            if (testPackage) BuildConfig.APPLICATION_ID else "").toByteArray())
         .take(6).joinToString("") { "%02x".format(it) }
     private val deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".filter { it in ' '..'~' }.trim().take(40)
     private val webViewInfo = runCatching {
@@ -607,7 +609,7 @@ class AgentLink(private val context: Context) {
         val controlPost = method == "POST"
         c.instanceFollowRedirects = false
         c.requestMethod = method
-        c.setRequestProperty("X-PhoneBox-App", appVersion) // lets the agent offer updates
+        if (!testPackage) c.setRequestProperty("X-PhoneBox-App", appVersion) // only the official app uses release APKs
         c.setRequestProperty("X-PhoneBox-Device", deviceId)
         c.setRequestProperty("X-PhoneBox-Model", deviceModel)
         if (webViewInfo.isNotEmpty()) c.setRequestProperty("X-PhoneBox-WebView", webViewInfo)
@@ -892,7 +894,8 @@ class AgentLink(private val context: Context) {
                 if (uri == null) return null
                 val raw = when {
                     uri.scheme == "https" && uri.host == "ersinkoc.github.io" && uri.path?.startsWith("/phonebox/pair") == true -> uri.encodedFragment
-                    uri.scheme == "phonebox" && uri.host == "pair" -> uri.encodedQuery
+                    (uri.scheme == "phonebox" || (BuildConfig.APPLICATION_ID.endsWith(".test") && uri.scheme == "phonebox-test")) &&
+                        uri.host == "pair" -> uri.encodedQuery
                     else -> null
                 } ?: return null
                 val q = raw.split('&').mapNotNull { part ->

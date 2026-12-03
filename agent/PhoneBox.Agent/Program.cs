@@ -34,6 +34,15 @@ if (!firstInstance)
     return;
 }
 
+// A staged local upgrade can pause automatic installations for its first run while leaving saved settings alone.
+var pauseUpdates = Path.Combine(AppContext.BaseDirectory, "pause-auto-updates.once");
+UpdateService.PauseAutomaticUpdates = File.Exists(pauseUpdates);
+if (UpdateService.PauseAutomaticUpdates)
+{
+    try { File.Delete(pauseUpdates); }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+}
+
 // #1030: started without a terminal (launchd, systemd, PhoneBox.app), the agent leads a process group no terminal
 // owns. A tree kill can leave a stopped child in it, and the kernel then sends SIGHUP to the whole group.
 using var hangupGuard = OperatingSystem.IsWindows() ? null : HangupGuard.Install(HangupGuard.HasTerminal());
@@ -403,10 +412,15 @@ app.MapGet("/api/lan", (ConfigStore cfg) => Results.Json(new
 }));
 
 app.MapGet("/api/update", (UpdateService upd, ConfigStore cfg, HttpRequest req) =>
-    Results.Json(new { status = upd.Status(!RequestGate.IsIosApp(req.Headers)), auto = cfg.Get().Updates.Auto, installed = UpdateService.CanUpdateAgent }));
+    Results.Json(new { status = upd.Status(!RequestGate.IsIosApp(req.Headers)), auto = cfg.Get().Updates.Auto,
+        autoPaused = UpdateService.PauseAutomaticUpdates, installed = UpdateService.CanUpdateAgent }));
 // Settings › General: install the phone app on a phone that does not have it yet (local only).
 app.MapPost("/api/phone/install", async (UpdateService upd) =>
     await upd.InstallAppAsync() is { } error ? Results.BadRequest(new { error }) : Results.Ok(new { ok = true }));
+app.MapPost("/api/adb/wifi/pair", (ConfigStore cfg, WifiAdb.Request request, CancellationToken ct) =>
+    WifiAdb.RunAsync(cfg, request, pair: true, ct));
+app.MapPost("/api/adb/wifi/connect", (ConfigStore cfg, WifiAdb.Request request, CancellationToken ct) =>
+    WifiAdb.RunAsync(cfg, request, pair: false, ct));
 app.MapPost("/api/update/check", async (UpdateService upd) => { await upd.CheckAsync(); return Results.Json(upd.Status()); });
 // Settings › Updates › See changelog (local only, like the other update routes: not on the phone's allow-lists)
 app.MapGet("/api/update/changelog", async (UpdateService upd, HttpRequest req, CancellationToken ct) =>
