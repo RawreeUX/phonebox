@@ -31,6 +31,7 @@ public sealed record AgentSession(string Id, string Tool, string Name, string Pr
 ///  - Pi (opt-in): recent sessions from the JSONL files under ~/.pi/agent/sessions
 ///  - Gentle Shell (opt-in): recent sessions from the JSONL files under ~/.gentle-shell/agent/sessions (Gentle Shell
 ///    is Pi with its own agent folder, so it is read by the same reader and shown as its own tool)
+///  - Vibe (opt-in): recent sessions from Mistral Vibe's unified session store ($VIBE_HOME/logs/session/unified/ or ~/.vibe/logs/session/unified/)
 /// </summary>
 public sealed partial class SessionMonitor(ILogger<SessionMonitor> log, ConfigStore? config = null) : BackgroundService
 {
@@ -80,7 +81,8 @@ public sealed partial class SessionMonitor(ILogger<SessionMonitor> log, ConfigSt
         var antigravity = config?.Get().Antigravity.ShareSessionTitles ?? false;
         var pi = config?.Get().Pi.ShareSessionTitles ?? false;
         var gentleShell = config?.Get().GentleShell.ShareSessionTitles ?? false;
-        if (claude && opencode && antigravity && pi && gentleShell) return all;
+        var vibe = config?.Get().Vibe.ShareSessionTitles ?? false;
+        if (claude && opencode && antigravity && pi && gentleShell && vibe) return all;
         return all.Select(s => s.Tool switch
         {
             "claude" when !claude => s with { Title = null },
@@ -88,6 +90,7 @@ public sealed partial class SessionMonitor(ILogger<SessionMonitor> log, ConfigSt
             "antigravity" when !antigravity => s with { Title = null },
             "pi" when !pi => s with { Title = null },
             "gentle-shell" when !gentleShell => s with { Title = null },
+            "vibe" when !vibe => s with { Title = null },
             _ => s,
         }).ToList();
     }
@@ -151,6 +154,17 @@ public sealed partial class SessionMonitor(ILogger<SessionMonitor> log, ConfigSt
             else
             {
                 ClearAntigravityCache();
+            }
+            // Vibe sessions are off until Settings › General › Vibe sessions is enabled.
+            if (config?.Get().Vibe.Sessions == true)
+            {
+                try { list.AddRange(ReadVibe(titles: config!.Get().Vibe.ShareSessionTitles)); }
+                catch (Exception ex) { log.LogDebug("vibe sessions: {Msg}", ex.Message); }
+                TrimVibeCache([VibeSessionRoot()]);
+            }
+            else
+            {
+                ClearVibeCache();
             }
             // Claude Code and Cursor inside WSL (Windows only; each off until its "Also watch … in WSL" is on)
             var cfg = config?.Get();
@@ -930,11 +944,28 @@ public static class WorkFeed
             github = gh.Snapshot(),
             workbuddy = workbuddy is null ? null : new { installed = hookInstalled, approvals = workbuddy.PhoneApprovals, sessions = workbuddy.Sessions,
                 // how far the session row itself draws a chat's steps; the panel reads it from this frame
-                progressDetail = workbuddy.ProgressDetail.ToString().ToLowerInvariant() },
+                progressDetail = workbuddy.ProgressDetail.ToString().ToLowerInvariant(),
+                // WorkBuddy's own token and credit totals, read only while showUsage is on: with it off
+                // ~/.workbuddy/model-usage-transcripts.json is not read at all, and the
+                // block is null rather than an empty object — an empty object would read
+                // as "you used nothing today", which is a claim, not an absence. The card lives in a
+                // WorkBuddy row's details panel, so with the sessions switch off there is nowhere to
+                // draw it and the file is not read either; nor while this frame carries no WorkBuddy row,
+                // since then no panel is open on one.
+                usage = workbuddy is { Sessions: true, ShowUsage: true } && rows.Any(r => r.Tool == "workbuddy") ? Usage(homeDir) : null },
             progress = Progress(rows, workbuddy?.ShowProgress == true, workbuddy?.ShareSessionTitles == true, homeDir,
                 steps: workbuddy is { ProgressDetail: not WorkBuddyProgressDetail.Off }),
             changes = Changes(rows, workbuddy?.ShowProgress == true, workbuddy?.ShareSessionTitles == true, homeDir),
         };
+    }
+
+    /// <summary>WorkBuddy's usage totals for the frame, or null. A reader that throws here would take down
+    /// /api/work and every live stream for this phone, as a bad row would in <see cref="Changes"/>, so
+    /// anything the reader did not anticipate reads as "nothing to show".</summary>
+    private static WorkBuddyUsageSummary? Usage(string? homeDir)
+    {
+        try { return WorkBuddyUsage.Latest(homeDir); }
+        catch (Exception) { return null; }
     }
 
     /// <summary>

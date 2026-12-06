@@ -363,7 +363,13 @@ W.media = {
         if (m.durMs > 0) {
           bar.setAttribute('aria-valuemax', Math.max(1, Math.round(m.durMs / 1000)));
           bar.setAttribute('aria-disabled', String(!m.canSeek));
-          if (media && !scrub) { ariaSec = Math.floor(nowMs() / 1000); paintAria(nowMs()); }
+          if (media && !scrub) {
+            const pos = nowMs();
+            q('.fill').style.width = (pos / m.durMs) * 100 + '%';
+            q('.m-pos').textContent = fmtTime(pos);
+            ariaSec = Math.floor(pos / 1000);
+            paintAria(pos);
+          }
         } else {
           // no known length (a live stream): no range to move on, and nothing left over from the song before
           bar.setAttribute('aria-valuemax', '0');
@@ -583,6 +589,9 @@ W.quotas = {
 
     const isOverviewEnabled = () => o.showOverview === true;
 
+    // on unless the widget turns it off: older layouts have no such option
+    const isSessionDetailsEnabled = () => o.sessionDetails !== false;
+
     const getItems = () => {
       const want = getProviders();
       const items = quotaProviders().filter((p) => quotaWanted(want, p.id));
@@ -664,7 +673,7 @@ W.quotas = {
         const card = h('div', 'q-card' + (p.limits.length >= 4 ? ' q-card-compact' : ''));
         card.style.setProperty('--q', document.body.dataset.theme === 'white' ? st.light || 'var(--muted)' : st.color);
         card.style.flex = needsPaging && ps === 2 ? '1 1 0' : String(Math.max(1, p.limits.length) + 0.3);
-        card.appendChild(h('div', 'q-head', h('span', 'q-logo', st.logo), h('span', 'q-name', p.name), h('span', 'q-plan', p.plan),
+        card.appendChild(h('div', 'q-head', h('span', 'q-logo', st.logo), h('span', 'q-name', p.name), h('span', 'q-plan', p.id === 'ollama' ? quotaText(p.plan) : p.plan),
           p.updatedAt ? h('span', 'q-upd', fmtDur(Date.now() - p.updatedAt) + ' ago') : null));
         const compact = p.limits.length >= 4;
         const rings = h('div', 'q-rings' + (compact ? ' q-rings-grid' : ''));
@@ -686,7 +695,7 @@ W.quotas = {
         }
         if (!p.limits.length) rings.appendChild(h('div', 'q-reset', tp('No data')));
         card.append(rings);
-        if (p.id === 'codex' && p.codex) {
+        if (p.id === 'codex' && p.codex && isSessionDetailsEnabled()) {
           const c = p.codex;
           const details = h('div', 'q-details');
           if (c.model) details.append(h('div', 'q-detail', h('span', null, tp('Latest local session')), h('strong', null, c.model + (c.effort ? ` · ${c.effort}` : ''))));
@@ -784,8 +793,8 @@ W.sessions = {
     const tokens = (n) => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
     const statusText = (s) => s.status === 'busy' ? t('sess.working') : s.status === 'waiting' ? t('sess.waiting') : s.status === 'shell' ? t('sess.shell') : s.status === 'completed' ? t('sess.completed') : s.status === 'failed' ? t('sess.failed') : s.status === 'stopped' ? t('sess.stopped') : s.status === 'unknown' ? tp('unknown') : s.outcome === 'completed' ? t('sess.completed') : s.outcome === 'failed' ? t('sess.failed') : s.outcome === 'aborted' ? t('sess.aborted') : t('sess.idle');
     // The tool each session comes from: one glyph in the list, a glyph and a name in the details panel.
-    const toolIcon = (tool) => tool === 'claude' ? '✳' : tool === 'codex' ? '◎' : tool === 'cursor' ? '◆' : tool === 'opencode' ? '◈' : tool === 'antigravity' ? Q_STYLE.antigravity.logo : tool === 'grok' ? Q_STYLE.grok.logo : tool === 'workbuddy' ? '❖' : tool === 'pi' ? 'π' : tool === 'gentle-shell' ? '❯' : '◎';
-    const toolTitle = (tool) => tool === 'claude' ? 'Claude Code' : tool === 'codex' ? 'Codex' : tool === 'cursor' ? 'Cursor' : tool === 'opencode' ? 'OpenCode' : tool === 'antigravity' ? 'Antigravity' : tool === 'grok' ? 'Grok' : tool === 'workbuddy' ? 'WorkBuddy' : tool === 'pi' ? 'Pi' : tool === 'gentle-shell' ? 'Gentle Shell' : 'Codex';
+    const toolIcon = (tool) => tool === 'claude' ? '✳' : tool === 'codex' ? '◎' : tool === 'cursor' ? '◆' : tool === 'opencode' ? '◈' : tool === 'antigravity' ? Q_STYLE.antigravity.logo : tool === 'grok' ? Q_STYLE.grok.logo : tool === 'workbuddy' ? '❖' : tool === 'pi' ? 'π' : tool === 'gentle-shell' ? '❯' : tool === 'vibe' ? '◇' : '◎';
+    const toolTitle = (tool) => tool === 'claude' ? 'Claude Code' : tool === 'codex' ? 'Codex' : tool === 'cursor' ? 'Cursor' : tool === 'opencode' ? 'OpenCode' : tool === 'antigravity' ? 'Antigravity' : tool === 'grok' ? 'Grok' : tool === 'workbuddy' ? 'WorkBuddy' : tool === 'pi' ? 'Pi' : tool === 'gentle-shell' ? 'Gentle Shell' : tool === 'vibe' ? 'Mistral Vibe' : 'Codex';
     const ageText = (since) => Date.now() - since < 60_000 ? 'just now' : shortDur(Date.now() - since) + ' ago';
     // A session's title is the main label and the project folder goes under it: Claude Code sends it only while
     // Settings › Claude Code › "Show session titles on the phone" is on, OpenCode only while "Show OpenCode session
@@ -902,6 +911,48 @@ W.sessions = {
       const timer = setInterval(render, 1000);
       return () => clearInterval(timer);
     };
+    // WorkBuddy's usage: what the model calls cost, today and this month, plus the busiest
+    // models. Everything comes from the agent's own "work" frame (D.work.workbuddy.usage,
+    // sent only while Settings has it on — the agent reads the usage transcripts then, and
+    // sends nothing otherwise), so the card follows the same frames the check above follows
+    // and never phones home. A null block means the switch is off or the agent is older: it
+    // says nothing rather than "you used nothing" — that is a claim, not an absence.
+    // Values go in with textContent only. With no block the card is not drawn at all — not even its heading — and it
+    // appears on the next frame that carries one.
+    const workbuddyUsage = (panel) => {
+      const box = h('div', 'session-conv wb-check wb-usage');
+      box.hidden = true;
+      panel.append(box);
+      // numbers in the panel's language: grouped counts, compact token totals ("100 M", "1,2 Mrd."), and credit with two
+      // decimals and no currency sign — WorkBuddy reports it as a bare credit figure, so the word "credits" is the unit.
+      // An old WebView without compact notation ignores the option and prints the whole grouped number instead.
+      const fmt = (opts) => { try { return new Intl.NumberFormat(LOCALE, opts); } catch (e) { return new Intl.NumberFormat('en', opts); } };
+      const count = fmt({ maximumFractionDigits: 0 });
+      const compact = fmt({ notation: 'compact', maximumFractionDigits: 1 });
+      const decimal = fmt({ minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const num = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
+      const tokenText = (n) => tpv('{n} tokens', { n: compact.format(num(n)) });
+      const creditText = (n) => tpv('{n} credits', { n: decimal.format(num(n)) });
+      const render = () => {
+        const u = D.work?.workbuddy?.usage || null;
+        box.hidden = !u;
+        if (!u) { box.replaceChildren(); return; }
+        const period = (label, p) => h('div', 'wb-check-row', h('span', null, label),
+          h('strong', null, p == null ? '—' : `${tokenText(p.tokens)} · ${creditText(p.credit)} · ${tpv('{n} calls', { n: count.format(num(p.calls)) })}`));
+        const kids = [h('div', 'conv-h', tp('WorkBuddy usage')), period(tp('Today'), u.today), period(tp('This month'), u.month)];
+        const models = Array.isArray(u.models) ? u.models : [];
+        // the file's per-model totals are not split by day or month: the heading says they cover all time
+        if (models.length > 0) kids.push(h('div', 'conv-h', tp('Busiest models, all time')));
+        for (const m of models) {
+          kids.push(h('div', 'wb-check-row wb-usage-model', h('span', null, m.name || '—'),
+            h('strong', null, `${tokenText(m.tokens)} · ${creditText(m.credit)}`)));
+        }
+        box.replaceChildren(...kids);
+      };
+      render();
+      const timer = setInterval(render, 1000);
+      return () => clearInterval(timer);
+    };
     const openDetails = (s) => {
       haptic();
       const backdrop = h('div', 'session-backdrop');
@@ -912,8 +963,9 @@ W.sessions = {
       const close = h('button', 'session-close', icon('x'));
       close.setAttribute('aria-label', tp('Close session details'));
       let stopConversation = () => {};
+      let stopUsage = () => {}; // the usage block's frame follower, stopped with the panel
       const onKey = (e) => { if (e.key === 'Escape') dismiss(); };
-      const dismiss = () => { stopConversation(); backdrop.remove(); document.removeEventListener('keydown', onKey); };
+      const dismiss = () => { stopConversation(); stopUsage(); backdrop.remove(); document.removeEventListener('keydown', onKey); };
       close.addEventListener('click', dismiss);
       backdrop.addEventListener('click', (e) => { if (e.target === backdrop) dismiss(); });
       panel.append(h('div', 'session-panel-head', h('span', null, toolIcon(s.tool) + ' ' + toolTitle(s.tool)), close), title);
@@ -931,13 +983,19 @@ W.sessions = {
         ['Last input / context window', s.lastInputTokens != null && s.contextWindow ? `${tokens(s.lastInputTokens)} / ${tokens(s.contextWindow)}` : null],
         // Pi (and friends) without a known context window: the current context size on its own
         ['Context', s.lastInputTokens != null && s.contextWindow == null ? tokens(s.lastInputTokens) : null],
+        // Vibe reports the context window without a last-input figure
+        ['Context window', s.lastInputTokens == null && s.contextWindow != null ? tokens(s.contextWindow) : null],
         ['Recent tool', s.lastTool],
       ];
       // a small label over each value, four to a row: the facts take one line instead of four
       panel.append(h('div', 'session-grid', rows.filter(([, value]) => value != null)
         .map(([label, value]) => h('div', 'session-cell', h('span', null, tp(label)), h('strong', null, value)))));
-      if (s.tool === 'codex' || s.tool === 'grok' || (s.tool === 'antigravity' && s.totalTokens != null) || ((s.tool === 'pi' || s.tool === 'gentle-shell') && s.totalTokens != null)) panel.append(h('p', 'session-note', tp('Token totals are for this local session, not your account allowance.')));
-      if (s.tool === 'workbuddy') stopConversation = workbuddyCheck(panel, s);
+      if (s.tool === 'codex' || s.tool === 'grok' || s.tool === 'vibe' || (s.tool === 'antigravity' && s.totalTokens != null) || ((s.tool === 'pi' || s.tool === 'gentle-shell') && s.totalTokens != null)) panel.append(h('p', 'session-note', tp('Token totals are for this local session, not your account allowance.')));
+      if (s.tool === 'workbuddy') {
+        stopConversation = workbuddyCheck(panel, s);
+        // the usage block under the check card, from the same frames the check follows
+        stopUsage = workbuddyUsage(panel);
+      }
       // WorkBuddy step list: each step's name and status, shown when titles are shared
       const prog = D.work?.progress?.[s.id];
       if (prog && prog.steps && prog.steps.length > 0) {
@@ -1546,7 +1604,10 @@ W.pomodoro = {
       if (!every) plan.push(focus, brk);
       else for (let i = 0; i < every; i++) plan.push(focus, i === every - 1 ? long : brk);
     }
-    const sig = plan.map((s) => `${s.kind[0]}${s.ms / 60_000}`).join(' ') + `/${rounds}`;
+    // "Start each step with a tap" (#1072): a finished step waits on the next one until ▶ is tapped
+    const tap = o.tapToStart === true;
+    // a timer that waits for a tap is not shared with one that doesn't; without the option the key stays as before
+    const sig = plan.map((s) => `${s.kind[0]}${s.ms / 60_000}`).join(' ') + `/${rounds}` + (tap ? '/tap' : '');
     const focusTotal = plan.filter((s) => s.kind === 'focus').length;
     const today = new Date().toDateString();
     let st = store.get(key, null);
@@ -1596,7 +1657,7 @@ W.pomodoro = {
       st.left = total();
       const finished = rounds > 0 && st.round >= rounds;
       if (finished) st.round = 0;
-      st.endsAt = manual || finished ? null : Date.now() + st.left;
+      st.endsAt = manual || finished || tap ? null : Date.now() + st.left;
       save();
       return finished;
     };
