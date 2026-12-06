@@ -1742,6 +1742,13 @@ const gridRows = () => editorScreen().rows;
 let selPage = 0;
 let selWidget = -1;
 let widgetTab = 'settings';
+/** Switch the inspector's settings/appearance tab and keep focus on the selected tab. */
+function selectWidgetTab(tab) {
+  if (widgetTab === tab) return;
+  widgetTab = tab;
+  renderInspector();
+  $('widget-tab-' + tab)?.focus();
+}
 let activeStackSubIdx = -1;
 const widgetDef = (type) => catalog.widgets.find((w) => w.type === type) || { type, name: type, icon: '◻', options: [], minW: 1, minH: 1, w: 2, h: 2 };
 const curPage = () => cfg.pages[selPage];
@@ -2429,19 +2436,25 @@ function renderInspector() {
           p.widgets.splice(selWidget, 1); tidyUpright(p); selWidget = -1; changed(); renderCanvas(); renderInspector();
         } }, t('s.js.remove')))),
     h('p', { class: 'hint', style: { margin: '0 0 12px' } }, d.desc),
-    h('div', { class: 'row', role: 'group', 'aria-label': t('s.js.widget'), style: { gap: '6px', marginBottom: '12px' } },
+    h('div', { class: 'row', role: 'tablist', 'aria-label': t('s.js.widget'), style: { gap: '6px', marginBottom: '12px' } },
       ...[['settings', t('s.ap.widgetSettingsTab')], ['appearance', t('s.ap.widgetAppearanceTab')]].map(([tab, title]) =>
-        h('button', { type: 'button', class: 'btn sm' + (widgetTab === tab ? ' primary' : ''),
-          id: 'widget-tab-' + tab, 'aria-pressed': String(widgetTab === tab), onclick: () => {
-            widgetTab = tab;
-            renderInspector();
-            $('widget-tab-' + tab)?.focus();
+        h('button', { type: 'button', role: 'tab', class: 'btn sm' + (widgetTab === tab ? ' primary' : ''),
+          id: 'widget-tab-' + tab, 'aria-selected': String(widgetTab === tab), 'aria-controls': 'widget-panel-' + tab,
+          tabindex: widgetTab === tab ? '0' : '-1',
+          onclick: () => selectWidgetTab(tab),
+          onkeydown: (e) => {
+            const tabs = ['settings', 'appearance'], at = tabs.indexOf(tab);
+            const next = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? tabs[(at + 1) % tabs.length]
+              : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? tabs[(at - 1 + tabs.length) % tabs.length]
+              : e.key === 'Home' ? tabs[0] : e.key === 'End' ? tabs[tabs.length - 1] : null;
+            if (next) { e.preventDefault(); selectWidgetTab(next); }
           } }, title))),
-    ...(widgetTab === 'appearance'
-      ? [appearanceEditor(w, () => [cfg.display?.appearance, p.appearance], t('s.js.widgetAppearance'), true)]
-      : [...d.options.filter((o) => optionShown(w, d, o)).flatMap((o) => [...(o.section ? [h('h4', { class: 'opt-section' }, o.section)] : []), optionField(w, o)]),
-        h('div', { class: 'row', style: { gap: '8px' } }, num('x', t('s.js.col'), 0, gridCols() - 1), num('y', t('s.js.row'), 0, gridRows() - 1),
-          num('w', t('s.js.width'), d.minW, gridCols()), num('h', t('s.js.height'), d.minH, gridRows()))]));
+    h('div', { role: 'tabpanel', id: 'widget-panel-' + widgetTab, 'aria-labelledby': 'widget-tab-' + widgetTab },
+      ...(widgetTab === 'appearance'
+        ? [appearanceEditor(w, () => [cfg.display?.appearance, p.appearance], t('s.js.widgetAppearance'), true)]
+        : [...d.options.filter((o) => optionShown(w, d, o)).flatMap((o) => [...(o.section ? [h('h4', { class: 'opt-section' }, o.section)] : []), optionField(w, o)]),
+          h('div', { class: 'row', style: { gap: '8px' } }, num('x', t('s.js.col'), 0, gridCols() - 1), num('y', t('s.js.row'), 0, gridRows() - 1),
+            num('w', t('s.js.width'), d.minW, gridCols()), num('h', t('s.js.height'), d.minH, gridRows()))])))
 }
 
 function renderStackWidgetsOption(w, o) {

@@ -2670,6 +2670,13 @@ body.no-shadows *, body.no-shadows *::before, body.no-shadows *::after {
   box-shadow: none !important;
 }
 body.no-shadows :is(.q-dial .fg, .g-dial .fg, .sa-sun, .mo-lit) { filter: none !important; }
+/* no-shadows removes the box-shadow focus rings: navigation keeps an outline indicator instead */
+body.no-shadows #dots .dot:focus-visible,
+body.no-shadows #dots .page-all:focus-visible,
+body.no-shadows #dots .page-pause:focus-visible {
+  outline: 2px solid var(--accent, #fff);
+  outline-offset: 2px;
+}
 
 body.e-ink, body.e-ink::before, body.e-ink::after,
 body.e-ink *, body.e-ink *::before, body.e-ink *::after {
