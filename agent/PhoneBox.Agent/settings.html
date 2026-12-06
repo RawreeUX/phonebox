@@ -5215,11 +5215,34 @@ function appearanceEditor(owner, parents, label, widget = false) {
     } }, ...[['', 'Inherit / current look'], ['default', 'Original appearance'], ['cards', 'Rounded cards'], ['flat', 'Flat surfaces'], ['borderless', 'Content only'], ['seamless', 'Seamless panel'], ['glass', 'Glass']]
       .map(([value, text]) => h('option', { value, selected: (owner.appearance?.style || '') === value }, tl(text))));
     const fields = [h('div', { class: 'field' }, h('label', {}, t('s.ap.surface')), style)];
+    const fontLabels = { default: 'Original font', sans: 'Sans-serif', rounded: 'Rounded', condensed: 'Condensed', serif: 'Serif', mono: 'Monospace' };
+    const inheritedFont = (() => {
+      const inherited = { ...(owner.appearance || {}) }; delete inherited.font;
+      return PhoneBoxAppearance.resolve(...parents(), inherited).font;
+    })();
+    fields.push(h('div', { class: 'field' }, h('label', {}, t('s.ap.font')),
+      h('select', { 'aria-label': t('s.ap.font'), onchange: e => { set('font', e.target.value || null); render(); } },
+        h('option', { value: '', selected: owner.appearance?.font == null }, !inheritedFont || inheritedFont === 'default' ? t('s.appearance.originalWidgetFont') : t('s.ap.inheritFont', { font: tl(fontLabels[inheritedFont]) })),
+        ...Object.entries(fontLabels).map(([value, text]) => h('option', { value, selected: owner.appearance?.font === value }, tl(text))))));
+    const numeric = (key, title, max, fallback, min = 0, step = 1, unit = ' px') => {
+      const value = current[key];
+      const output = h('output', { style: { minWidth: '80px', fontVariantNumeric: 'tabular-nums' } }, value == null ? tl('Automatic') : value + unit);
+      const input = h('input', { type: 'range', min, max, step, value: value ?? fallback, 'aria-label': title, style: { flex: '1', minWidth: '60px' } });
+      input.oninput = () => { set(key, Number(input.value)); output.textContent = input.value + unit; };
+      const inherit = t('s.ap.inherit');
+      const reset = h('button', { type: 'button', class: 'btn sm', 'aria-label': inherit + ' · ' + title, onclick: () => { set(key, null); render(); } }, inherit);
+      fields.push(h('div', { class: 'field' }, h('label', {}, title), h('div', { class: 'row', style: { gap: '10px' } }, input, output, reset)));
+    };
+    numeric('fontScale', t('s.ap.fontSize'), 200, 100, 50, 5, '%');
+    numeric('radius', t('s.ap.radius'), 32, 16);
+    if (!widget) numeric('gap', t('s.ap.gap'), 24, 8);
+    numeric('padding', t('s.ap.padding'), 24, 12);
+    if (!widget) numeric('pagePadding', t('s.ap.pagePadding'), 32, 14);
+    // The PR's widget appearance controls: colours and fills, plus the per-widget fill override.
     const own = owner.appearance || {};
-    const inherit = t('s.ap.inherit');
     const themeColor = cfg.display?.theme === 'white' ? '#000000' : '#ffffff';
     const reset = (key, title) => h('button', { type: 'button', class: 'btn sm',
-      'aria-label': inherit + ' · ' + title, onclick: () => { set(key, null); render(); } }, inherit);
+      'aria-label': t('s.ap.inherit') + ' · ' + title, onclick: () => { set(key, null); render(); } }, t('s.ap.inherit'));
     const range = (key, title, value, options = {}) => {
       const output = h('output', {}, value + '%');
       const input = h('input', { type: 'range', min: 0, max: 100, value,
@@ -5255,29 +5278,6 @@ function appearanceEditor(owner, parents, label, widget = false) {
       range('controlFill', t('s.ap.controlFill'), current.controlFill ?? 12, { reset: true }),
       color('sliderColor', t('s.ap.sliderColor')),
       range('sliderFill', t('s.ap.sliderFill'), current.sliderFill ?? 12, { reset: true }));
-    const fontLabels = { default: 'Original font', sans: 'Sans-serif', rounded: 'Rounded', condensed: 'Condensed', serif: 'Serif', mono: 'Monospace' };
-    const inheritedFont = (() => {
-      const inherited = { ...(owner.appearance || {}) }; delete inherited.font;
-      return PhoneBoxAppearance.resolve(...parents(), inherited).font;
-    })();
-    fields.push(h('div', { class: 'field' }, h('label', {}, t('s.ap.font')),
-      h('select', { 'aria-label': t('s.ap.font'), onchange: e => { set('font', e.target.value || null); render(); } },
-        h('option', { value: '', selected: owner.appearance?.font == null }, !inheritedFont || inheritedFont === 'default' ? t('s.appearance.originalWidgetFont') : t('s.ap.inheritFont', { font: tl(fontLabels[inheritedFont]) })),
-        ...Object.entries(fontLabels).map(([value, text]) => h('option', { value, selected: owner.appearance?.font === value }, tl(text))))));
-    const numeric = (key, title, max, fallback, min = 0, step = 1, unit = ' px') => {
-      const value = current[key];
-      const output = h('output', { style: { minWidth: '80px', fontVariantNumeric: 'tabular-nums' } }, value == null ? tl('Automatic') : value + unit);
-      const input = h('input', { type: 'range', min, max, step, value: value ?? fallback, 'aria-label': title, style: { flex: '1', minWidth: '60px' } });
-      input.oninput = () => { set(key, Number(input.value)); output.textContent = input.value + unit; };
-      const inherit = t('s.ap.inherit');
-      const reset = h('button', { type: 'button', class: 'btn sm', 'aria-label': inherit + ' · ' + title, onclick: () => { set(key, null); render(); } }, inherit);
-      fields.push(h('div', { class: 'field' }, h('label', {}, title), h('div', { class: 'row', style: { gap: '10px' } }, input, output, reset)));
-    };
-    numeric('fontScale', t('s.ap.fontSize'), 200, 100, 50, 5, '%');
-    numeric('radius', t('s.ap.radius'), 32, 16);
-    if (!widget) numeric('gap', t('s.ap.gap'), 24, 8);
-    numeric('padding', t('s.ap.padding'), 24, 12);
-    if (!widget) numeric('pagePadding', t('s.ap.pagePadding'), 32, 14);
     const on = window.PhoneBoxI18n?.tp('On') ?? 'On';
     const off = window.PhoneBoxI18n?.tp('Off') ?? 'Off';
     for (const [key, title] of [['border', t('s.ap.border')], ['shadow', t('s.ap.shadow')]]) {
@@ -5296,7 +5296,6 @@ function appearanceEditor(owner, parents, label, widget = false) {
   };
   render(); return root;
 }
-
 function fitAppearancePreview() {
   if (appearancePreviewFrame)
     fitPreviewFrame(appearancePreviewFrame.parentElement, appearancePreviewFrame, previewViewport(EDITOR_SCREENS.phone));
